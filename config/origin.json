@@ -1,0 +1,26 @@
+{
+  "role": "origin",
+  "name": "origin",
+  "server": {
+    "address": "127.0.0.1",
+    "port": 9000,
+    "threads": 2,
+    "max_connections": 10000,
+    "max_header_bytes": 16384,
+    "max_body_bytes": 1048576,
+    "idle_timeout_ms": 30000,
+    "request_timeout_ms": 10000,
+    "write_timeout_ms": 30000,
+    "drain_timeout_ms": 10000
+  },
+  "logging": {
+    "level": "info",
+    "file": "logs/origin.log",
+    "max_file_bytes": 10485760,
+    "max_files": 3
+  },
+  "origin": {
+    "root": "content",
+    "cache_control": "public, max-age=60"
+  }
+}

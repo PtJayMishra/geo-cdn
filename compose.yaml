@@ -1,0 +1,100 @@
+# The whole CDN in containers. Start it with scripts\docker-up.ps1, or with
+# "docker compose up --build -d --wait". Settings come from the file .env:
+#   CDN_ADMIN_TOKEN  enables /metrics, /cdn/status and /cache/purge
+#   CDN_BIND         address to listen on; 127.0.0.1 (this computer only) unless set
+#   CDN_CERTS        folder with server.crt and server.key; self-signed unless set
+name: cdn
+
+x-node: &node
+  image: cdn-node
+  init: false  # cdn_node handles signals itself and starts no other processes.
+  restart: unless-stopped
+  environment:
+    CDN_ADMIN_TOKEN: ${CDN_ADMIN_TOKEN:-}
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  # Draining takes up to 10 seconds, saving the cache up to 2, and a name lookup
+  # that has begun has to end first.
+  stop_grace_period: 25s
+  mem_limit: 512m
+  pids_limit: 64
+  ulimits:
+    nofile: 65536
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-health: &health
+  interval: 10s
+  timeout: 3s
+  retries: 3
+  start_period: 20s
+  start_interval: 1s
+
+services:
+  origin:
+    <<: *node
+    build: { context: ., dockerfile: docker/Dockerfile }
+    command: [--config, /etc/cdn/origin.json]
+    volumes: ["./content:/srv/content:ro"]
+    networks: [internal]
+    healthcheck:
+      <<: *health
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:9000/health"]
+
+  edge1:
+    <<: *node
+    command: [--config, /etc/cdn/edge1.json]
+    volumes: ["edge1-cache:/var/cache/cdn"]
+    networks: [internal]
+    depends_on: { origin: { condition: service_started } }
+    healthcheck:
+      <<: *health
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8081/health"]
+
+  edge2:
+    <<: *node
+    command: [--config, /etc/cdn/edge2.json]
+    volumes: ["edge2-cache:/var/cache/cdn"]
+    networks: [internal]
+    depends_on: { origin: { condition: service_started } }
+    healthcheck:
+      <<: *health
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8082/health"]
+
+  certificate:
+    <<: *node
+    restart: "no"
+    entrypoint: [make-cert]
+    command: []
+    volumes: ["${CDN_CERTS:-certs}:/certs"]
+    network_mode: none
+    depends_on: { origin: { condition: service_started } }
+
+  router:
+    <<: *node
+    command: [--config, /etc/cdn/router.json]
+    volumes: ["${CDN_CERTS:-certs}:/certs:ro"]
+    # The only node that can be reached from outside.
+    networks: [public, internal]
+    ports:
+      - "${CDN_BIND:-127.0.0.1}:8080:8080"
+      - "${CDN_BIND:-127.0.0.1}:8443:8443"
+    depends_on:
+      certificate: { condition: service_completed_successfully }
+      edge1: { condition: service_healthy }
+      edge2: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8080/health"]
+
+networks:
+  public:
+  internal:
+    internal: true
+
+volumes:
+  edge1-cache:
+  edge2-cache:
+  certs:

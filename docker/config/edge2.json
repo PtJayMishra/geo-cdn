@@ -1,0 +1,34 @@
+{
+  "role": "edge",
+  "name": "edge-2",
+  "server": {
+    "address": "0.0.0.0",
+    "port": 8082,
+    "threads": 2,
+    "max_connections": 10000,
+    "max_header_bytes": 16384,
+    "max_body_bytes": 1048576,
+    "idle_timeout_ms": 30000,
+    "request_timeout_ms": 10000,
+    "write_timeout_ms": 30000,
+    "drain_timeout_ms": 10000
+  },
+  "logging": {
+    "level": "info"
+  },
+  "upstream": {
+    "host": "origin",
+    "port": 9000,
+    "connect_timeout_ms": 3000,
+    "read_timeout_ms": 15000,
+    "idle_timeout_ms": 15000,
+    "max_idle_connections": 1000
+  },
+  "cache": {
+    "memory_bytes": 67108864,
+    "directory": "/var/cache/cdn",
+    "disk_bytes": 1073741824,
+    "max_object_bytes": 16777216,
+    "stale_if_error_ms": 3600000
+  }
+}

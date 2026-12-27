@@ -1,0 +1,7 @@
+# Only what the image needs; above all no keys, tokens or Windows builds.
+*
+!CMakeLists.txt
+!include
+!src
+!docker/config
+!docker/make-cert.sh

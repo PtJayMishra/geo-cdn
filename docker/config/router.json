@@ -1,0 +1,56 @@
+{
+  "role": "router",
+  "name": "router",
+  "server": {
+    "address": "0.0.0.0",
+    "port": 8080,
+    "threads": 2,
+    "max_connections": 10000,
+    "max_connections_per_client": 250,
+    "max_header_bytes": 16384,
+    "max_body_bytes": 1048576,
+    "idle_timeout_ms": 30000,
+    "request_timeout_ms": 10000,
+    "write_timeout_ms": 30000,
+    "drain_timeout_ms": 10000,
+    "tls": {
+      "port": 8443,
+      "certificate": "/certs/server.crt",
+      "private_key": "/certs/server.key"
+    }
+  },
+  "logging": {
+    "level": "info"
+  },
+  "router": {
+    "strategy": "round_robin",
+    "edges": [
+      {
+        "name": "edge-1",
+        "host": "edge1",
+        "port": 8081
+      },
+      {
+        "name": "edge-2",
+        "host": "edge2",
+        "port": 8082
+      }
+    ],
+    "health_check": {
+      "interval_ms": 1000,
+      "timeout_ms": 1000,
+      "unhealthy_after": 3,
+      "healthy_after": 2
+    },
+    "proxy": {
+      "connect_timeout_ms": 1000,
+      "read_timeout_ms": 30000,
+      "idle_timeout_ms": 15000,
+      "max_idle_connections": 1000
+    },
+    "rate_limit": {
+      "requests_per_second": 200,
+      "burst": 400
+    }
+  }
+}

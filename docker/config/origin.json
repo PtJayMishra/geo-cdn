@@ -1,0 +1,23 @@
+{
+  "role": "origin",
+  "name": "origin",
+  "server": {
+    "address": "0.0.0.0",
+    "port": 9000,
+    "threads": 2,
+    "max_connections": 10000,
+    "max_header_bytes": 16384,
+    "max_body_bytes": 1048576,
+    "idle_timeout_ms": 30000,
+    "request_timeout_ms": 10000,
+    "write_timeout_ms": 30000,
+    "drain_timeout_ms": 10000
+  },
+  "logging": {
+    "level": "info"
+  },
+  "origin": {
+    "root": "/srv/content",
+    "cache_control": "public, max-age=60"
+  }
+}

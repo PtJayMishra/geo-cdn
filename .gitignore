@@ -1,0 +1,14 @@
+/build/
+/build-*/
+/cache-data/
+/certs/
+/logs/*
+!/logs/.gitkeep
+.vs/
+.vscode/
+.idea/
+# Secrets: the admin token and private keys, wherever they are
+.env
+.env.*
+*.key
+*.pem
