@@ -1,6 +1,7 @@
 {
   "role": "edge",
   "name": "edge-1",
+  "state_file": "state/edge1.json",
   "server": {
     "address": "127.0.0.1",
     "port": 8081,

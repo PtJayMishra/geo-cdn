@@ -1,8 +1,6 @@
-# The whole CDN in containers. Start it with scripts\docker-up.ps1, or with
-# "docker compose up --build -d --wait". Settings come from the file .env:
-#   CDN_ADMIN_TOKEN  enables /metrics, /cdn/status and /cache/purge
-#   CDN_BIND         address to listen on; 127.0.0.1 (this computer only) unless set
-#   CDN_CERTS        folder with server.crt and server.key; self-signed unless set
+# The CDN and its management platform in containers. Start it with scripts\docker-up.ps1, or with
+# "docker compose up --build -d --wait". Settings come from the file .env, which
+# .env.example explains.
 name: cdn
 
 x-node: &node
@@ -35,7 +33,7 @@ x-health: &health
 services:
   origin:
     <<: *node
-    build: { context: ., dockerfile: docker/Dockerfile }
+    build: { context: ., dockerfile: docker/Dockerfile, target: runtime, args: { JOBS: "${CDN_BUILD_JOBS:-2}" } }
     command: [--config, /etc/cdn/origin.json]
     volumes: ["./content:/srv/content:ro"]
     networks: [internal]
@@ -46,7 +44,7 @@ services:
   edge1:
     <<: *node
     command: [--config, /etc/cdn/edge1.json]
-    volumes: ["edge1-cache:/var/cache/cdn"]
+    volumes: ["edge1-cache:/var/cache/cdn", "edge1-state:/var/lib/cdn"]
     networks: [internal]
     depends_on: { origin: { condition: service_started } }
     healthcheck:
@@ -56,7 +54,7 @@ services:
   edge2:
     <<: *node
     command: [--config, /etc/cdn/edge2.json]
-    volumes: ["edge2-cache:/var/cache/cdn"]
+    volumes: ["edge2-cache:/var/cache/cdn", "edge2-state:/var/lib/cdn"]
     networks: [internal]
     depends_on: { origin: { condition: service_started } }
     healthcheck:
@@ -75,7 +73,7 @@ services:
   router:
     <<: *node
     command: [--config, /etc/cdn/router.json]
-    volumes: ["${CDN_CERTS:-certs}:/certs:ro"]
+    volumes: ["${CDN_CERTS:-certs}:/certs:ro", "router-state:/var/lib/cdn"]
     # The only node that can be reached from outside.
     networks: [public, internal]
     ports:
@@ -89,12 +87,178 @@ services:
       <<: *health
       test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8080/health"]
 
+  # ------------------------------------------------ management platform
+  # Visitors never depend on anything below this line.
+
+  api:
+    <<: *node
+    image: cdn-api
+    build: { context: ., dockerfile: docker/Dockerfile, target: api, args: { JOBS: "${CDN_BUILD_JOBS:-2}" } }
+    environment:
+      API_ADDRESS: 0.0.0.0
+      DATABASE_URL: "postgresql://cdn:${POSTGRES_PASSWORD:?run scripts/docker-up.ps1, which creates it}@postgres:5432/cdn"
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/docker-up.ps1, which creates it}
+      CDN_ADMIN_TOKEN: ${CDN_ADMIN_TOKEN:-}
+      CDN_ADMIN_EMAIL: ${CDN_ADMIN_EMAIL:-}
+      CDN_ADMIN_PASSWORD: ${CDN_ADMIN_PASSWORD:-}
+      BEHIND_PROXY: "true"
+      PUBLIC_URL: ${CDN_DASHBOARD_URL:-https://localhost:8090}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
+      LOG_KEEP_DAYS: ${LOG_KEEP_DAYS:-7}
+      CDN_ROUTER_NODES: router=router:8080
+      CDN_ORIGIN_NODES: origin=origin:9000
+      CDN_FIRST_EDGES: edge-1=edge1:8081,edge-2=edge2:8082
+      CDN_FIRST_ORIGINS: origin=origin:9000
+    # Docker needs many seconds to say that the name of a stopped container is gone.
+    dns_opt: ["timeout:1", "attempts:1"]
+    # Not published: browsers reach it through "web" only.
+    networks: [control, internal, data]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      <<: *health
+      test: [CMD, curl, -fsS, -o, /dev/null, "http://127.0.0.1:8070/api/system/health"]
+
+  web:
+    image: cdn-web
+    build: { context: ., dockerfile: docker/web.Dockerfile }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:uid=10001", "/var/cache/nginx:uid=10001"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    volumes: ["${CDN_CERTS:-certs}:/certs:ro"]
+    networks: [public, control]
+    ports: ["${CDN_DASHBOARD_BIND:-127.0.0.1}:8090:8090"]
+    depends_on:
+      certificate: { condition: service_completed_successfully }
+      api: { condition: service_healthy }
+    logging: &smallLogs
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -q, --no-check-certificate, -O, /dev/null, "https://127.0.0.1:8090/healthz"]
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    user: postgres
+    environment:
+      POSTGRES_USER: cdn
+      POSTGRES_DB: cdn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/docker-up.ps1, which creates it}
+    read_only: true
+    tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 128m
+    mem_limit: 512m
+    stop_grace_period: 30s
+    volumes: ["postgres-data:/var/lib/postgresql"]
+    networks: [data]
+    logging: *smallLogs
+    healthcheck:
+      <<: *health
+      # Over TCP: the server that only prepares the database does not offer it.
+      test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, cdn]
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    user: redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/docker-up.ps1, which creates it}
+    # Nothing is saved: after a restart people log in again, nothing else is lost.
+    command: [sh, -c, 'exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no --maxmemory 64mb --maxmemory-policy volatile-ttl']
+    read_only: true
+    tmpfs: [/data]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    networks: [data]
+    logging: *smallLogs
+    healthcheck:
+      <<: *health
+      test: [CMD, sh, -c, 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+
+  # ------------------------------------------------ independent monitoring
+  # Started with the profile "monitoring"; see COMPOSE_PROFILES in .env.
+
+  prometheus:
+    image: prom/prometheus:v3.8.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=15d, --storage.tsdb.retention.size=1GB]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    # Compose can only put a secret from the environment into a writable container.
+    secrets: [cdn_token]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    networks: [internal, metrics]
+    logging: *smallLogs
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:9090/-/healthy"]
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana-dashboards/cdn.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - grafana-data:/var/lib/grafana
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 300m
+    networks: [metrics, control]
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: { prometheus: { condition: service_healthy } }
+    logging: *smallLogs
+    healthcheck:
+      <<: *health
+      start_period: 60s
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3000/api/health"]
+
+secrets:
+  cdn_token:
+    environment: CDN_ADMIN_TOKEN
+
 networks:
   public:
+  # From the dashboard to the API server.
+  control:
+  # From Grafana to Prometheus.
+  metrics:
+    internal: true
+  # Databases: only the API server can reach them.
+  data:
+    internal: true
   internal:
     internal: true
 
 volumes:
   edge1-cache:
   edge2-cache:
+  edge1-state:
+  edge2-state:
+  router-state:
+  postgres-data:
+  prometheus-data:
+  grafana-data:
   certs:

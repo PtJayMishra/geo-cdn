@@ -1,6 +1,7 @@
 {
   "role": "router",
   "name": "router",
+  "state_file": "state/router.json",
   "server": {
     "address": "127.0.0.1",
     "port": 8080,

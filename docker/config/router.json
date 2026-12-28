@@ -1,6 +1,7 @@
 {
   "role": "router",
   "name": "router",
+  "state_file": "/var/lib/cdn/state.json",
   "server": {
     "address": "0.0.0.0",
     "port": 8080,

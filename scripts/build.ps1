@@ -13,10 +13,15 @@ $build = Join-Path $root "build\$($Config.ToLower())"
 # Windows swap, which takes far longer than compiling fewer files at a time.
 $freeGB = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
 $jobs = [Math]::Min([Environment]::ProcessorCount, [Math]::Max(2, [Math]::Floor($freeGB / 0.7)))
+# CMake refuses a build folder that belongs to sources in another place.
+$fresh = @()
+$cache = "$build\CMakeCache.txt"
+if ((Test-Path $cache) -and -not (Select-String -Path $cache -SimpleMatch -Quiet `
+        "CMAKE_HOME_DIRECTORY:INTERNAL=$("$root\backend".Replace('\', '/'))")) { $fresh = @('--fresh') }
 $oldPath = $env:Path
 $env:Path = "$Toolchain;$env:Path"
 try {
-    cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DCMAKE_CXX_COMPILER=$Toolchain/g++.exe"
+    cmake @fresh -S $root\backend -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DCMAKE_CXX_COMPILER=$Toolchain/g++.exe"
     if ($LASTEXITCODE) { throw 'CMake configure failed' }
     cmake --build $build -j $jobs -- -k 0  # report every error in one pass
     if ($LASTEXITCODE) { throw 'Build failed' }

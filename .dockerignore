@@ -1,7 +1,13 @@
 # Only what the image needs; above all no keys, tokens or Windows builds.
 *
-!CMakeLists.txt
-!include
-!src
+!backend/CMakeLists.txt
+!backend/include
+!backend/src
+!database/migrations
 !docker/config
 !docker/make-cert.sh
+!frontend
+frontend/node_modules
+frontend/dist
+!docs/platform/openapi.yaml
+!docker/nginx

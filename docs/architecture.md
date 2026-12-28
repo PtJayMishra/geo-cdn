@@ -209,7 +209,7 @@ quality of the service instead of stopping it.
 | Connections per client (`max_connections_per_client`) | 250 at the router | Closed |
 | Requests per client (`rate_limit`) | 200 a second at the router | 429 |
 
-The system tests, the load test and `tests/cluster.cpp` run `cdn_node` as separate
+The system tests, the load test and `backend/tests/cluster.cpp` run `cdn_node` as separate
 processes. On Windows they belong to a job object, so none survives if a test
 program is stopped.
 

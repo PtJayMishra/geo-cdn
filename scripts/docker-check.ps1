@@ -11,7 +11,7 @@ function Invoke-Compose { docker compose --project-directory $root --progress qu
 function Assert-That($What, [bool]$Holds) {
     if ($Holds) { Write-Host "  ok      $What" } else { Write-Host "  FAILED  $What"; $script:failures++ }
 }
-function Get-Page([string[]]$Options) { (curl.exe -s -i --max-time 10 @Options) -join "`n" }
+function Get-Page([string[]]$Options) { (curl.exe -s -k -i --http1.1 --max-time 10 @Options) -join "`n" }
 function Get-Status { curl.exe -s --max-time 10 -H "Authorization: Bearer $token" "$site/cdn/status" | ConvertFrom-Json }
 function Wait-Until([scriptblock]$Condition) {
     foreach ($i in 1..60) { if (& $Condition) { return $true }; Start-Sleep -Milliseconds 500 }
@@ -37,7 +37,7 @@ try {
     Assert-That 'over HTTPS' ((Get-Page '-k', 'https://127.0.0.1:8443/') -match '^HTTP/1.1 200')
 
     Write-Host 'Isolation'
-    foreach ($port in 8081, 8082, 9000) {
+    foreach ($port in 8081, 8082, 9000, 8070, 5432, 6379) {
         $published = docker ps --filter 'label=com.docker.compose.project=cdn' --format '{{.Ports}}' | Select-String ":$port->"
         Assert-That "port $port is not published" (-not $published)
     }
@@ -45,6 +45,37 @@ try {
     Assert-That 'nodes do not run as root' ((Invoke-Compose exec -T router id -u) -eq '10001')
     docker compose --project-directory $root exec -T edge1 sh -c 'touch /etc/cdn/x 2>/dev/null'
     Assert-That 'the file system is read-only' ($LASTEXITCODE -ne 0)
+    foreach ($node in 'router', 'edge1', 'edge2') {
+        docker compose --project-directory $root exec -T $node sh -c 'touch /var/lib/cdn/check && rm /var/lib/cdn/check'
+        Assert-That "$node can save its settings" ($LASTEXITCODE -eq 0)
+    }
+
+    Write-Host 'Management platform'
+    $api = 'https://127.0.0.1:8090/api'
+    $values = @{}
+    Get-Content "$root\.env" | Where-Object { $_ -match '^(\w+)=(.*)$' } | ForEach-Object { $values[$Matches[1]] = $Matches[2] }
+    $jar = New-TemporaryFile
+    $form = New-TemporaryFile
+    function Get-Sql([string]$Query) { Invoke-Compose exec -T postgres psql -h 127.0.0.1 -U cdn -tAc $Query }
+    try {
+        # In files, so that the password does not show up in the list of processes.
+        [IO.File]::WriteAllText($form, (@{ email = $values.CDN_ADMIN_EMAIL; password = $values.CDN_ADMIN_PASSWORD } | ConvertTo-Json))
+        Assert-That 'without a login nothing is shown' ((Get-Page "$api/users") -match '^HTTP/1.1 401')
+        $login = Get-Page '-c', $jar, '-H', 'X-CDN-Request: 1', '-d', "@$form", "$api/auth/login"
+        Assert-That 'the first administrator can log in' ($login -match '^HTTP/1.1 200' -and $login -match '"role":"admin"')
+    } finally { Remove-Item $jar, $form }
+    1..5 | ForEach-Object { Get-Page "$site/?check" } | Out-Null
+    $page = Get-Page 'https://127.0.0.1:8090/edges'
+    Assert-That 'the dashboard is delivered' ($page -match '^HTTP/1.1 200' -and $page -match '<div id="root">')
+    Assert-That 'and does not trust foreign scripts' ($page -match "Content-Security-Policy: default-src 'none'")
+    Assert-That 'requests show up in the statistics' (Wait-Until { [int](Get-Sql "SELECT coalesce(sum(requests), 0) FROM traffic_metrics WHERE node_name = 'router' AND bucket_start > now() - interval '1 minute'") -ge 5 })
+    Assert-That 'and in the access log' (Wait-Until { [int](Get-Sql "SELECT count(*) FROM access_logs WHERE url LIKE '%/?check' AND node_name = 'router'") -ge 5 })
+    Assert-That 'all four nodes are known' ((Get-Sql "SELECT count(DISTINCT node_name) FROM node_events WHERE kind = 'online'") -eq '4')
+    Invoke-Compose stop postgres redis
+    Assert-That 'visitors notice nothing without the databases' ((Measure-Errors 10) -eq 0)
+    Assert-That 'the API server says that it cannot work' ((Get-Page "$api/system/health") -match '^HTTP/1.1 503')
+    Invoke-Compose start postgres redis
+    Assert-That 'and recovers by itself' (Wait-Until { (Get-Page "$api/system/health") -match '^HTTP/1.1 200' })
 
     Write-Host 'Failures'
     Invoke-Compose kill edge1
