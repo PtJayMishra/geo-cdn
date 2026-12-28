@@ -5,11 +5,26 @@ built on Boost.Asio and Boost.Beast. See [docs/architecture.md](docs/architectur
 
 ## Status
 
-Phases 1 (HTTP server), 2 (origin), 3 (edge), 4 (cache), 5 (router), 6 (proxy),
-7 (monitoring), 8 (HTTPS, compression, ranges, rate limiting, purging) and
-9 (testing) are done. The origin serves files, the edges cache them in memory and
+A CDN engine in C++20 with a management platform: API server, React dashboard, PostgreSQL,
+Redis, Prometheus and Grafana. See [the architecture](docs/platform/architecture.md). The origin serves files, the edges cache them in memory and
 on disk, and the router passes each request through a healthy edge.
 [PROGRESS.md](PROGRESS.md) explains each finished phase and how to try it.
+
+## Quick start with Docker
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\docker-up.ps1
+```
+
+| Address | |
+|---|---|
+| <https://localhost:8090/> | Dashboard. The login is in `.env`: `CDN_ADMIN_EMAIL`, `CDN_ADMIN_PASSWORD` |
+| <http://127.0.0.1:8080/> | The website, delivered by the CDN |
+| <http://127.0.0.1:3000/> | Grafana. User `admin`, `GRAFANA_PASSWORD` from `.env` |
+
+`docker compose down` stops everything; data is kept. The first start builds for about ten
+minutes. The rest of this file is about running the CDN engine without Docker, which works
+without the platform.
 
 ## Install the toolchain (Windows)
 

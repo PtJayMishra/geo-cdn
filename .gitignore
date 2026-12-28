@@ -1,6 +1,7 @@
 /build/
 /build-*/
 /cache-data/
+/state/
 /certs/
 /logs/*
 !/logs/.gitkeep
@@ -10,5 +11,9 @@
 # Secrets: the admin token and private keys, wherever they are
 .env
 .env.*
+!.env.example
 *.key
 *.pem
+/frontend/node_modules/
+/frontend/dist/
+/e2e/node_modules/

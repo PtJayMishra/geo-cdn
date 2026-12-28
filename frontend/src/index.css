@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Light and dark are chosen separately; neither is computed from the other. */
+:root {
+  --plane: #eef1f6;
+  --panel: #ffffff;
+  --raised: #f5f7fb;
+  --ink: #17233d;
+  --muted: #56627c;
+  --line: #d9dfea;
+  --action: #2a4bd7;
+  --action-ink: #ffffff;
+  --good: #006c10;
+  --good-mark: #0aac23;
+  --warning: #8a5a00;
+  --warning-mark: #fbb315;
+  --critical: #b62526;
+  --critical-mark: #dc3c3d;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  color-scheme: light;
+}
+.dark {
+  --plane: #111a2c;
+  --panel: #1a2438;
+  --raised: #222e46;
+  --ink: #e9eef8;
+  --muted: #a0acc4;
+  --line: #324059;
+  --action: #8aa4ff;
+  --action-ink: #111a2c;
+  --good: #53c556;
+  --good-mark: #0aac23;
+  --warning: #fbb315;
+  --warning-mark: #fbb315;
+  --critical: #ff8a8a;
+  --critical-mark: #dc3c3d;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-plane: var(--plane);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-action: var(--action);
+  --color-action-ink: var(--action-ink);
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --color-critical: var(--critical);
+  /* The same in both themes: the frame around the changing content. */
+  --color-harbor: #16233f;
+  --color-harbor-line: #2c3d63;
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  body {
+    background: var(--plane);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  h1,
+  h2 {
+    font-stretch: 112%;
+    font-weight: 650;
+    text-wrap: balance;
+  }
+  /* Figures and tables hold a lot: narrow letters, equally wide digits. */
+  table,
+  .figure {
+    font-stretch: 88%;
+    font-variant-numeric: tabular-nums;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--action);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Requests on their way. Only drawn where there are some. */
+@keyframes delivery {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+.delivery-flow {
+  animation: delivery 1.6s linear infinite;
+}

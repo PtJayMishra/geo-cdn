@@ -3,6 +3,8 @@
 What has been built in each phase, and how to run the project as it stands.
 Updated at the end of every phase.
 
+**CDN engine**
+
 | Phase | Topic | Status |
 |---|---|---|
 | 1 | Project setup and HTTP server | Done |
@@ -14,7 +16,31 @@ Updated at the end of every phase.
 | 7 | Monitoring | Done |
 | 8 | Advanced features | Done |
 | 9 | Testing | Done |
-| 10 | Docker deployment | Next |
+| 10 | Docker deployment | Done |
+
+**Management platform** (web dashboard, API server, database), planned in
+[docs/platform/plan.md](docs/platform/plan.md)
+
+| Phase | Topic | Status |
+|---|---|---|
+| P1 | Plan, architecture, database schema, API contract | Done |
+| P2 | New folder layout | Done |
+| P3 | Engine: change settings while running, weights, several origins, logs | Done |
+| P4 | API server: login, roles, database, Redis | Done |
+| P5 | API for edges, origins, cache, routing, analytics, logs | Done |
+| P6 | Frontend: layout, login, protected pages | Done |
+| P7 | Dashboard and analytics | Done |
+| P8 | Edges and origins | Done |
+| P9 | Cache, load balancer, configuration | Done |
+| P10 | Logs and settings | Done |
+| P11 | Live updates | Done |
+| P12 | Prometheus, Grafana, security review | Done |
+| P13 | Deployment of everything with Docker | Done |
+| P14 | System and load tests | Done |
+
+**The dashboard:** start everything with `scripts\docker-up.ps1` and open
+<https://localhost:8090/>. The login is `CDN_ADMIN_EMAIL` with `CDN_ADMIN_PASSWORD` from
+the file `.env`.
 
 **What works today:** the origin serves a real website from the `content` folder,
 and both edges deliver the same website. They fetch each file from the origin once
@@ -23,6 +49,26 @@ watches the edges and passes every request through a healthy one, so visitors ne
 only its address.
 
 ## How to run it
+
+### With Docker
+
+Needs only Docker Desktop, running. From the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\docker-up.ps1      # build, start, wait until healthy
+powershell -ExecutionPolicy Bypass -File scripts\docker-check.ps1   # 35 checks, half a minute
+docker compose logs -f                                              # what the nodes print
+docker compose down                                                 # stop; caches are kept
+```
+
+The addresses of the CDN are the same as below, but only the router (8080, 8443) can be
+reached. The dashboard is at <https://localhost:8090/> and Grafana at
+<http://127.0.0.1:3000/> (user `admin`, `GRAFANA_PASSWORD` from `.env`). Browsers warn about
+the certificate, because it is self-signed.
+The first start creates `.env` with a new admin token. Stop `run.ps1` first: both use
+the same ports.
+
+### Without Docker
 
 All commands are for PowerShell, from the project folder.
 
@@ -35,7 +81,7 @@ exists. Otherwise follow "Install the toolchain" in [README.md](README.md).
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 ```
 
-Expected near the end: `100% tests passed out of 142`.
+Expected near the end: `100% tests passed out of 172`.
 
 **3. Start all four nodes.** Leave this window open; Ctrl+C stops everything.
 
@@ -123,11 +169,11 @@ To serve your own files, put them in `content`, or change `origin.root` in
 
 | Main files | Purpose |
 |---|---|
-| `src/main.cpp` | Starts a node from its configuration |
-| `src/common/config.cpp` | Reads and validates configuration |
-| `src/network/http_server.cpp` | Connections, limits, timeouts, shutdown |
-| `src/network/endpoint_dispatcher.cpp` | Chooses the handler for a request |
-| `src/monitoring/health.cpp` | `/health` |
+| `backend/src/main.cpp` | Starts a node from its configuration |
+| `backend/src/common/config.cpp` | Reads and validates configuration |
+| `backend/src/network/http_server.cpp` | Connections, limits, timeouts, shutdown |
+| `backend/src/network/endpoint_dispatcher.cpp` | Chooses the handler for a request |
+| `backend/src/monitoring/health.cpp` | `/health` |
 
 ## Phase 2: Origin server
 
@@ -149,10 +195,10 @@ To serve your own files, put them in `content`, or change `origin.root` in
 
 | Main files | Purpose |
 |---|---|
-| `src/origin/static_file_handler.cpp` | Finds, checks and sends files |
-| `src/origin/url_path.cpp` | Turns a URL into a safe relative path |
-| `src/origin/mime_types.cpp` | Extension to content type |
-| `src/common/http_date.cpp` | HTTP date format |
+| `backend/src/origin/static_file_handler.cpp` | Finds, checks and sends files |
+| `backend/src/origin/url_path.cpp` | Turns a URL into a safe relative path |
+| `backend/src/origin/mime_types.cpp` | Extension to content type |
+| `backend/src/common/http_date.cpp` | HTTP date format |
 | `content/` | Demo website |
 
 **Known limits:** range requests (seeking in videos) and compression come in
@@ -180,9 +226,9 @@ but not for slow network drives.
 
 | Main files | Purpose |
 |---|---|
-| `src/edge/edge_handler.cpp` | Turns a client request into an origin request and back |
-| `src/network/upstream_client.cpp` | HTTP client with connection reuse and timeouts |
-| `src/network/forwarding.cpp` | Which headers may be passed on |
+| `backend/src/edge/edge_handler.cpp` | Turns a client request into an origin request and back |
+| `backend/src/network/upstream_client.cpp` | HTTP client with connection reuse and timeouts |
+| `backend/src/network/forwarding.cpp` | Which headers may be passed on |
 
 **Known limits:** an HTTP/1.0 client cannot
 detect an incomplete body if the origin did not announce its length.
@@ -218,11 +264,11 @@ Every edge response says in `X-Cache` where it came from:
 
 | Main files | Purpose |
 |---|---|
-| `src/cache/cache_policy.cpp` | What may be stored, and for how long |
-| `src/cache/cache_store.cpp` | Memory tier in front of the disk tier |
-| `src/cache/disk_cache.cpp` | Files, checksums, clean-up at start |
-| `include/cache/single_flight.hpp` | One origin request for many clients |
-| `src/edge/edge_handler.cpp` | Puts the pieces together |
+| `backend/src/cache/cache_policy.cpp` | What may be stored, and for how long |
+| `backend/src/cache/cache_store.cpp` | Memory tier in front of the disk tier |
+| `backend/src/cache/disk_cache.cpp` | Files, checksums, clean-up at start |
+| `backend/include/cache/single_flight.hpp` | One origin request for many clients |
+| `backend/src/edge/edge_handler.cpp` | Puts the pieces together |
 
 **Known limits:** files over 16 MiB (`max_object_bytes`) are passed through but not
 cached. Files that can be cached are fetched completely before the first byte is
@@ -246,9 +292,9 @@ page in a browser does not force a new copy; `scripts\purge.ps1` (Phase 8) does.
 
 | Main files | Purpose |
 |---|---|
-| `src/router/health_checker.cpp` | Probes the edges |
-| `src/router/edge.cpp` | Decides when an edge counts as healthy |
-| `src/router/load_balancer.cpp` | Chooses an edge |
+| `backend/src/router/health_checker.cpp` | Probes the edges |
+| `backend/src/router/edge.cpp` | Decides when an edge counts as healthy |
+| `backend/src/router/load_balancer.cpp` | Chooses an edge |
 
 The limits of redirecting are gone since Phase 6.
 
@@ -270,8 +316,8 @@ The limits of redirecting are gone since Phase 6.
 
 | Main files | Purpose |
 |---|---|
-| `src/proxy/proxy_handler.cpp` | Chooses, forwards, and tries again |
-| `src/network/forwarding.cpp` | Forwarding rules, now shared by router and edges |
+| `backend/src/proxy/proxy_handler.cpp` | Chooses, forwards, and tries again |
+| `backend/src/network/forwarding.cpp` | Forwarding rules, now shared by router and edges |
 
 **Known limits:** each edge caches separately, so a file is fetched from the origin
 once per edge. If an edge fails in the middle of a body, the visitor's download is
@@ -296,8 +342,8 @@ cut off and must be started again.
 
 | Main files | Purpose |
 |---|---|
-| `src/monitoring/server_stats.cpp` | Counters and response times |
-| `src/monitoring/admin.cpp` | `/metrics`, `/cdn/status` and the token check |
+| `backend/src/monitoring/server_stats.cpp` | Counters and response times |
+| `backend/src/monitoring/admin.cpp` | `/metrics`, `/cdn/status` and the token check |
 | `scripts/status.ps1` | The status as a table |
 
 **Known limits:** counters start at zero when a node restarts. Percentiles are
@@ -330,11 +376,11 @@ admin token. `scripts\purge.ps1` does it for you.
 
 | Main files | Purpose |
 |---|---|
-| `src/network/tls.cpp`, `src/network/http_server.cpp` | HTTPS |
-| `src/cache/compression.cpp` | gzip and Brotli, and which one a client gets |
-| `src/network/range.cpp` | Which part of a file was asked for |
-| `src/router/rate_limiter.cpp` | Requests per address |
-| `src/monitoring/purge.cpp` | Clearing the caches |
+| `backend/src/network/tls.cpp`, `backend/src/network/http_server.cpp` | HTTPS |
+| `backend/src/cache/compression.cpp` | gzip and Brotli, and which one a client gets |
+| `backend/src/network/range.cpp` | Which part of a file was asked for |
+| `backend/src/router/rate_limiter.cpp` | Requests per address |
+| `backend/src/monitoring/purge.cpp` | Clearing the caches |
 
 **Known limits:** only cached files from 512 bytes to 4 MiB are compressed. A
 request for several ranges at once gets the whole file. The URL to clear must be
@@ -393,13 +439,365 @@ Most memory used, and time to stop afterwards:
 
 | Main files | Purpose |
 |---|---|
-| `tests/system_test.cpp` | System tests |
-| `tests/cluster.cpp` | Runs all nodes as separate processes |
-| `tests/fuzz_test.cpp` | Fuzz tests |
-| `tests/load_test.cpp` | Load test |
-| `include/cache/memory_budget.hpp` | The limit for response bodies |
+| `backend/tests/system_test.cpp` | System tests |
+| `backend/tests/cluster.cpp` | Runs all nodes as separate processes |
+| `backend/tests/fuzz_test.cpp` | Fuzz tests |
+| `backend/tests/load_test.cpp` | Load test |
+| `backend/include/cache/memory_budget.hpp` | The limit for response bodies |
 
 **Known limits:** the load test shares the processor with the nodes, so real
 servers would be faster. The tools that search for races between threads and for
 wrong memory access are not part of this Windows toolchain; they can be used under
 Linux in Phase 10.
+
+## Phase 10: Docker deployment
+
+**Goal:** start the whole CDN with one command, on any computer with Docker.
+
+- One image for all nodes, 142 MB; `compose.yaml` starts origin, two edges and router.
+- Only the router can be reached, and only from this computer unless `CDN_BIND` in
+  `.env` says otherwise. Edges and origin have a network without a way out.
+- Nodes run without root rights, on a read-only file system, with memory limits.
+- Caches survive a new container. `content` is used directly, so changes show up
+  without a new build.
+- For a real certificate, set `CDN_CERTS` in `.env` to a folder with `server.crt` and
+  `server.key`, readable for user 10001.
+- The project now also builds and passes its tests under Linux:
+  `scripts\docker-test.ps1`, with `-Sanitizer address` or `thread` to search for memory
+  errors or races between threads.
+
+**Problems found and fixed:**
+
+| Problem | Now |
+|---|---|
+| After an edge died, visitors waited up to 7.6 s, because Docker takes long to say that a name is gone and nothing limited the wait | Known addresses are used at once and refreshed in the background. The slowest request took 1.0 s |
+| If a name stood for several addresses and the first did not answer, it used up the whole connect timeout. `localhost` on Windows is such a name | Each address gets a share of the time, and the one that worked last is tried first |
+| A test under Linux could read the output of the previous process | The file is emptied first |
+
+| Test run | Result |
+|---|---|
+| Linux | 145 of 145 passed |
+| Linux, memory errors and undefined behaviour | 145 of 145 passed, nothing found |
+| Checks of the running containers | 30 of 30 passed, including those added in P3 and P4 |
+| Linux, races between threads | 145 of 145 passed, after one false alarm about OpenSSL was removed |
+| Windows | 144 of 145 passed; the failure led to the second problem above. After the fix, the 43 tests of proxy and edge passed six times |
+
+| Main files | Purpose |
+|---|---|
+| `compose.yaml`, `docker/Dockerfile` | Containers and image |
+| `docker/config/` | Configuration of the nodes in containers |
+| `scripts/docker-up.ps1`, `docker-check.ps1`, `docker-test.ps1` | Start, check, test |
+
+**Known limits:** with Docker Desktop, all visitors seem to come from one address, so
+they share one rate limit. On a Linux server this is not so, except for visitors on
+the server itself.
+
+## Phase P1: Architecture of the management platform
+
+**Goal:** decide how dashboard, API server and CDN work together before writing them.
+
+- [docs/platform/plan.md](docs/platform/plan.md): what the engine lacks, 14 phases with
+  a checklist, open questions, risks.
+- [docs/platform/architecture.md](docs/platform/architecture.md): parts, data flow,
+  security, folders.
+- `database/migrations/0001_initial.sql`: 18 tables, with roles and permissions.
+  `database/schema.sql` shows the result.
+- [docs/platform/openapi.yaml](docs/platform/openapi.yaml): 65 operations, including all
+  41 that were asked for. The frontend's types will be generated from it.
+
+The database is tested against a real PostgreSQL in a temporary container:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\database-test.ps1
+```
+
+**Known limits:** this is design. Neither the API server nor a page exists yet.
+
+## Phase P2: Project layout
+
+**Goal:** room for the frontend and the API server next to the engine.
+
+- The engine is now in `backend`: `CMakeLists.txt`, `include`, `src` and `tests`. The
+  move itself changed no file; checksums before and after were compared.
+- Scripts, Docker files and documents use the new places. **All commands stay the same.**
+- `.env.example` explains the settings for Docker.
+- `frontend` and `monitoring` appear with their first content, in P6 and P12, rather
+  than as empty folders now.
+
+| Folder | Content |
+|---|---|
+| `backend/` | CDN engine in C++; from P4 also the API server |
+| `database/` | Migrations and their test |
+| `config/`, `content/` | Settings of the nodes, demo website |
+| `docker/`, `compose.yaml` | Containers |
+| `docs/` | Architecture of the engine; `docs/platform` for the platform |
+| `scripts/` | Everything you run |
+
+## Phase P3: Engine for remote control
+
+**Goal:** everything a dashboard needs from the nodes. In progress.
+
+- [x] **1. Observation.** `GET /cdn/logs` gives out the last 10,000 log entries, each
+  with a number, so that a collector notices when it missed some. `/cdn/status` adds
+  processor time, memory, and counters by status and response time.
+- [x] **2. Cache by URL.** `GET /cdn/cache/objects` on an edge lists cached files, and
+  `/cache/purge` accepts `{"path": "/images/"}` for everything below a path.
+- [x] **3. Router settings while running.** `PUT /cdn/config` replaces edges, weights,
+  strategy, health check, rate limit and delivery rules (domains, methods, response
+  headers, redirect to HTTPS). No request is interrupted.
+- [x] **4. Edge settings while running.** `PUT /cdn/config` on an edge sets:
+  - several origins in order of preference. If one cannot be reached or answers 502, 503
+    or 504, the next is asked, and the failed one is left alone for 5 seconds;
+  - cache rules by path: how long edges and browsers keep a file, or not at all. What
+    the origin marks `no-store` or `private`, or sends with a cookie, is never stored;
+  - a lifetime for files whose origin states none;
+  - compression, and the sizes of the cache in memory and on disk.
+
+| Test run | Result |
+|---|---|
+| Linux, all steps | 172 of 172 passed; the 41 edge and cache tests also 20 times in a row. Again with the code of P4: all passed |
+| Windows, steps 1 to 3 | 164 of 164 passed |
+| Windows, all steps | 171 of 172 passed; the test that failed deleted a folder while the cache still wrote into it. Corrected, then 60 runs of that group without a failure |
+| Containers | All checks passed |
+| Memory errors, races between threads | 204 of 204 passed in both runs, after a fault in the router was fixed (see P14) |
+
+**Try it** with the CDN running and the token set as in step 5 of "Without Docker":
+
+```powershell
+$auth = @{ Authorization = "Bearer $env:CDN_ADMIN_TOKEN" }
+(Invoke-RestMethod http://127.0.0.1:8080/cdn/logs?limit=5 -Headers $auth).entries
+Invoke-RestMethod http://127.0.0.1:8080/cache/purge -Method Post -Headers $auth -Body '{"path": "/css/"}'
+```
+
+How settings travel:
+
+- They come with a version number. A node refuses an older version (409) and invalid
+  settings (422, with the reason), and then keeps what it has.
+- It saves them in `state_file` (`state/<node>.json`, in Docker a volume) and starts with
+  them next time. **From then on they count, not the `router`, `upstream` and `cache`
+  sections of the configuration file.** Delete the state file to go back to it.
+- An edge in maintenance or disabled finishes its requests and gets no new ones.
+
+| Main files | Purpose |
+|---|---|
+| `backend/src/monitoring/log_buffer.cpp`, `process_usage.cpp`, `objects.cpp` | Logs, processor and memory, cached files |
+| `backend/src/control/runtime_config.cpp` | Receiving, checking and keeping settings |
+| `backend/src/router/edge_pool.cpp` | Edges and settings that can be replaced |
+| `backend/src/router/delivery.cpp` | Domains, methods, redirect to HTTPS |
+| `backend/src/edge/edge_control.cpp` | Origins with fallback, settings of an edge |
+
+**Known limits:** new cache times apply to files that are fetched from then on; clear the
+cache to apply them at once. After a timeout the same request does not try another
+origin, only the next one does. Files too large for the cache keep the origin's
+`Cache-Control`, whatever a rule says about browsers.
+
+**Changed for users of the CDN:** caches on disk start empty once, because the files now
+contain the URL. Paths beginning with `/cdn/` belong to the nodes and cannot be used for a
+website.
+
+## Phase P4: API server
+
+**Goal:** the program `cdn_api`, which the dashboard talks to. In progress.
+
+- [x] **1. Accounts:** 21 of the 65 operations of the API.
+  - The database is set up and updated by the server itself at every start.
+  - Login, logout, own profile, change of password, registration (off by default).
+  - Users and roles, links for a new password, API keys with limited rights, audit log.
+  - Passwords are stored with Argon2id. After 5 failed logins an account is blocked for
+    15 minutes, an address after 20.
+- [x] **2. Collector:** asks every node for its counters and new log entries every 5
+  seconds.
+  - Stores requests, bytes, response times, cache results, processor and memory use per
+    10 seconds, and adds them up to minutes and hours.
+  - Stores access and error logs, each entry once, and says so if a node logged faster
+    than it could be collected. Logs are deleted after 7 days (`LOG_KEEP_DAYS`).
+  - Notes when a node goes offline and comes back.
+- [x] **3. Docker:** API server, PostgreSQL and Redis start with the CDN. Visitors notice
+  nothing if they fail.
+
+**Test it** against a real PostgreSQL and Redis in temporary containers. The first run
+compiles for several minutes:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\api-test.ps1
+```
+
+| Test run | Result |
+|---|---|
+| Linux | 22 of 22 passed |
+| Running containers, as part of `docker-check.ps1` | 8 of 8 passed |
+| Linux, memory errors and races between threads | Passed, see P14 |
+
+| Main files | Purpose |
+|---|---|
+| `backend/src/api_main.cpp` | Starts the API server; settings come from the environment |
+| `backend/src/api/router.cpp` | Finds the route, checks who asks, turns results and errors into JSON |
+| `backend/src/api/account_routes.cpp`, `administration_routes.cpp` | The operations |
+| `backend/src/control/collector.cpp` | Metrics and logs |
+| `backend/src/security/` | Passwords, sessions, login limits |
+| `backend/src/database/` | PostgreSQL, Redis, migrations |
+
+The API server is only built under Linux, that is, in Docker. The nodes can still be built
+on Windows without PostgreSQL and Redis.
+
+**Problem found and fixed:** a restart of a node was recognised by its uptime. After a
+computer had slept, all nodes would have looked restarted, and all their requests would
+have been counted again. Nodes now report a number that changes with every start.
+
+**Known limits:** what happens while the API server is not running is missing from the
+statistics; access logs of that time are fetched later, as far as the nodes still have
+them (the last 10,000 entries). After a restart of Redis everybody has to log in again.
+
+**Not included yet:** "forgot password" by e-mail. Until there is a mail server, the
+address answers 503 and an administrator creates a link for the user.
+
+## Phase P5: API for operation
+
+**Goal:** everything the pages of the dashboard need. 64 of the 65 operations of the API
+exist now; the last one, the live connection, comes in P11.
+
+- **Edges and origins:** add, change, remove, maintenance, state with reasons, test of the
+  connection to an origin. The last enabled one cannot be removed.
+- **Routing, cache, configuration:** all settings that nodes can change while running. If two
+  people change the same settings, the second one is told instead of overwriting the first.
+- **Purges** by URL, path or everything. An edge that is down gets them after its return.
+- **Analytics** for any period: requests, bytes, response times with percentiles, errors,
+  cache results, share of each edge. A gap in the data is shown as a gap, not as zero.
+- **Logs** with search, filters and pages.
+- A **reconciler** brings every node to the latest settings, also one that was away or has
+  lost them. In a trial, changes reached visitors in less than 0.1 seconds.
+
+From the first start of this version, **the settings in the database count**, not the
+configuration files of router and edges. The first version in the database equals the
+shipped files. Change settings through the API from now on.
+
+| Test run | Result |
+|---|---|
+| Linux, with PostgreSQL and Redis | 31 of 31 passed |
+| Answers of the running server compared with the contract | 92 answers of 45 operations, no difference |
+| Running containers | 30 of 30 checks passed |
+| Memory errors, races between threads | Passed, after a fault was fixed (see P14) |
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\contract-test.ps1   # with the containers running
+```
+
+| Main files | Purpose |
+|---|---|
+| `backend/src/control/reconciler.cpp`, `desired_state.cpp` | Settings and purges on their way to the nodes |
+| `backend/src/api/infrastructure_routes.cpp` | Edges, origins, routing, configuration |
+| `backend/src/api/cache_routes.cpp`, `analytics_routes.cpp`, `log_routes.cpp` | The other operations |
+| `backend/tests/contract_test.py` | Comparison with `docs/platform/openapi.yaml` |
+
+**Known limits:** adding an edge registers a node that is already running; it is not started.
+The admin token is sent to it, so only add servers of your own.
+
+## Phases P6 to P11: Dashboard
+
+**Goal:** run the CDN from a browser. All figures come from the API; where there is no
+measurement, the pages show a dash, never a zero.
+
+| Page | What it does |
+|---|---|
+| Overview | The way of the requests as a live diagram: visitors, edges, origins. Key figures and charts |
+| Analytics | Requests, response times, bandwidth, errors, status codes and shares, for any period and each edge |
+| Edges | Add, change, maintenance, remove; details with charts and events |
+| Origins | Add, change, remove, order of preference, test of the connection |
+| Cache | Usage, clearing by address, path or completely, search in cached files, limits and rules by path |
+| Load balancer | Algorithm, weights, health check, distribution, events |
+| Configuration | Domains, HTTPS, compression, headers, methods, limits per visitor |
+| Logs | Requests and messages with search and filters |
+| Settings | Account, password, API keys, users, state of the system, audit log |
+
+- **Live:** figures and states change without a reload. If the connection breaks, the page
+  says so, asks every 10 seconds instead, and connects again by itself.
+- **Safe changes:** purges, removals and settings ask first and say what they do to
+  visitors. If two people change the same settings, nobody overwrites the other.
+- Light and dark theme, usable on a phone and with the keyboard. Every chart can also be
+  read as a table.
+- Types come from the API contract: if a page and the API disagree, the build fails.
+
+| Main files | Purpose |
+|---|---|
+| `frontend/src/pages/` | One file per page |
+| `frontend/src/hooks/queries.ts`, `frontend/src/api/client.ts` | Everything that is asked from the API |
+| `frontend/src/context/live.tsx`, `backend/src/api/live_hub.cpp` | Live connection |
+| `frontend/src/components/DeliveryPath.tsx` | The diagram |
+
+To work on the pages, with the containers running. Changes in `frontend/src` show up at
+once at <http://localhost:5173/>:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\frontend-dev.ps1
+```
+
+**Known limits:** "forgot password" cannot send e-mail; an administrator creates a link under
+Settings, Users. There is no map of visitors: it would need a location database.
+
+## Phases P12 and P13: Monitoring, security, deployment
+
+- `docker-up.ps1` starts 10 containers: the CDN, API server, PostgreSQL, Redis, the
+  dashboard behind Nginx, Prometheus and Grafana. It creates all passwords in `.env`.
+- Prometheus watches the nodes independently of the dashboard, with 5 alert rules.
+  Together with Grafana it needs about 250 MB; set `COMPOSE_PROFILES=` in `.env` to do
+  without them.
+- Only the router, the dashboard and Grafana can be reached, and only from this computer
+  unless `.env` says otherwise.
+
+**Security review**, from outside against the running system:
+
+| Tried | Result |
+|---|---|
+| Changes from other websites, live connection from another website | Refused (403) |
+| 45 logins with wrong passwords in a row | Stopped after 19 (429) |
+| Paths leading outside, bodies that are too large, old TLS versions | Refused |
+| Management addresses of the nodes without the token | Refused (401, 404) |
+| Foreign scripts in the pages | Forbidden by the content security policy |
+| Known vulnerabilities in the frontend's packages (`npm audit`) | None |
+| Containers | No root, no extra rights; no passwords in the images |
+
+**Before you put it on the internet:**
+
+1. Use a real certificate (`CDN_CERTS`), and set `CDN_DASHBOARD_URL`.
+2. Change the password of the first administrator.
+3. Best keep the dashboard on a private network (`CDN_DASHBOARD_BIND`).
+4. The router also answers `/metrics`, `/cdn/...` and `/cache/purge` for whoever has the
+   admin token. The token is long and random; keep `.env` secret.
+5. Access logs grow by about 100 bytes per request and server. With much traffic, lower
+   `LOG_KEEP_DAYS`.
+
+With Docker Desktop all people seem to have the same address, so 20 failed logins block
+everybody for 15 minutes. On a Linux server each address counts for itself.
+
+## Phase P14: System and load tests
+
+| Test | Command | Result |
+|---|---|---|
+| Whole tasks in a browser, all pages in both themes, on a phone's width, and accessibility (WCAG 2.1 AA, automatic check) | `scripts\e2e-test.ps1` | 10 of 10 passed |
+| Pages with a replaced network | `npm test` in `frontend` | 12 of 12 passed |
+| Running containers | `scripts\docker-check.ps1` | 35 of 35 passed |
+| Answers compared with the contract | `scripts\contract-test.ps1` | 92 answers, no difference |
+| API server with PostgreSQL and Redis | `scripts\api-test.ps1` | 32 of 32 passed |
+| Engine: memory errors, races between threads | `scripts\docker-test.ps1 -Sanitizer address`, `thread` | 204 of 204 passed in both |
+| API server: the same | `scripts\api-test.ps1 -Sanitizer address`, `thread` | 32 of 32 passed in both |
+| Engine on Windows | `scripts\build.ps1` | 172 of 172 passed |
+
+**What the platform costs the CDN**, on this computer, 32 visitors at once, cached page:
+
+| | Requests per second | Median | 99% |
+|---|---|---|---|
+| Without the platform | 11,600 and 12,400 | 2 to 3 ms | 6 ms |
+| With platform and monitoring | 10,400 and 11,300 | 2 to 3 ms | 7 to 8 ms |
+
+That is about 10%, because all share one processor; no request failed. At this rate, a
+router logs faster than the platform collects. Some log entries are then lost, which the
+log says; the counts are exact.
+
+**Two faults that only these runs brought to light**, both fixed:
+
+- While settings were being changed, the router could read response headers that had just
+  been freed. Under load that could have crashed it.
+- The connection test of an origin used an object after it had been freed.
+
+**Also fixed on the way:** stacked charts painted peaks in the colour of errors that had
+not happened; the API server took too long to report an outage of the databases.

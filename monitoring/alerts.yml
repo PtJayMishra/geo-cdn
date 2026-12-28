@@ -1,0 +1,31 @@
+groups:
+  - name: cdn
+    rules:
+      - alert: NodeDown
+        expr: up{job="cdn"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.node }} does not answer" }
+      - alert: NoHealthyEdge
+        expr: sum(cdn_edge_healthy) == 0
+        for: 30s
+        labels: { severity: critical }
+        annotations: { summary: "Visitors get errors: no edge is healthy" }
+      - alert: ManyErrors
+        expr: >-
+          sum(rate(cdn_requests_total{role="router",status="5xx"}[5m]))
+          / sum(rate(cdn_requests_total{role="router"}[5m])) > 0.05
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $value | humanizePercentage }} of all answers are server errors" }
+      - alert: OriginFailing
+        expr: rate(cdn_origin_failures_total[5m]) > 0.1
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.node }} often gets no answer from the origin" }
+      - alert: SlowAnswers
+        expr: >-
+          histogram_quantile(0.95, sum by (le) (rate(cdn_request_duration_seconds_bucket{role="router"}[5m]))) > 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "5% of the visitors wait longer than {{ $value | humanizeDuration }}" }
